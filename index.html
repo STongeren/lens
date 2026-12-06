@@ -885,9 +885,9 @@ function drawOverlay(dt, now) {
       const msg = 'Frame with both hands. Hold still to cut. Pinch glass to grab, flick to break. Make a fist for flowers, open it to drop them.';
       g.font = `${13 * DPR}px system-ui, sans-serif`; const fit = Math.min(1, (W - 40 * DPR) / g.measureText(msg).width); g.font = `${13 * DPR * fit}px system-ui, sans-serif`;
       g.fillStyle = `rgba(255,255,255,${0.75 * ha})`; g.textAlign = 'center';
-      g.fillText(msg, W / 2, 40 * DPR);
+      g.fillText(msg, W / 2, 76 * DPR);
       g.fillStyle = `rgba(255,255,255,${0.4 * ha})`;
-      g.fillText('Options on the left   1-8 lens   R record   H hide', W / 2, 62 * DPR);
+      g.fillText('Options on the left   1-8 lens   R record   H hide', W / 2, 98 * DPR);
       g.textAlign = 'left';
     }
     if (rec) { g.fillStyle = `rgba(255,60,60,${0.6 + 0.4 * Math.sin(now / 200)})`; g.beginPath(); g.arc(W - 30 * DPR, 30 * DPR, 6 * DPR, 0, 7); g.fill();
@@ -1034,9 +1034,16 @@ function updateFists(dt, now) {
   }
 }
 function handGrip(h) {
+  // you hold a bouquet with the thumb on top: the stems run through the fist along the knuckle line,
+  // from the pinky knuckle (17) up to the index knuckle (5). Flowers come out on top, stem ends below.
   const P = h.pts;
-  const k = [0, 1].map(i => (P[5][i] + P[9][i] + P[13][i] + P[17][i]) / 4);
-  return { grip: [k[0] * 0.9 + P[0][0] * 0.1, k[1] * 0.9 + P[0][1] * 0.1], ang: Math.atan2(k[0] - P[0][0], -(k[1] - P[0][1])), size: Math.max(dist(P[0], P[9]), dist(P[5], P[17]) * 1.45) };
+  let ux = P[5][0] - P[17][0], uy = P[5][1] - P[17][1];
+  const wdt = Math.hypot(ux, uy) || 1; ux /= wdt; uy /= wdt;
+  if (uy > 0.35) { ux = -ux; uy = -uy; } // hand upside down: still let the flowers point up
+  const ids = [5, 9, 13, 17, 6, 10, 14, 18];
+  const cx = ids.reduce((a, i) => a + P[i][0], 0) / ids.length, cy = ids.reduce((a, i) => a + P[i][1], 0) / ids.length;
+  const top = [cx + ux * wdt * 0.55, cy + uy * wdt * 0.55];
+  return { grip: top, ang: Math.atan2(ux, -uy), size: Math.max(wdt, dist(P[0], P[9]) * 0.7) };
 }
 
 function updateBouquet(dt, now) {
@@ -1083,10 +1090,15 @@ function drawFlowers(dt, now) {
 }
 
 function fakeFist(wrist, ang, s) {
-  const up = [Math.sin(ang), -Math.cos(ang)], pp = [Math.cos(ang), Math.sin(ang)];
-  const at = (u, v) => [wrist[0] + up[0] * u * s + pp[0] * v * s, wrist[1] + up[1] * u * s + pp[1] * v * s];
-  const P = [wrist, at(0.3, -0.35), at(0.55, -0.45), at(0.75, -0.35), at(0.85, -0.15)];
-  [-0.3, -0.1, 0.1, 0.3].forEach((v, f) => { const b = 5 + f * 4; P[b] = at(1.0, v); P[b + 1] = at(1.25, v); P[b + 2] = at(1.1, v); P[b + 3] = at(0.85, v); });
+  // wrist is used as the fist centre here; knuckle line points up (thumb on top), wrist off to the side
+  const c = wrist, w = s * 0.75;
+  const up = [Math.sin(ang), -Math.cos(ang)], sd = [Math.cos(ang), Math.sin(ang)];
+  const at = (u, v) => [c[0] + up[0] * u * w + sd[0] * v * w, c[1] + up[1] * u * w + sd[1] * v * w];
+  const P = [at(-0.2, 1.15), at(0.35, 0.85), at(0.6, 0.55), at(0.68, 0.25), at(0.62, -0.15)];
+  for (let f = 0; f < 4; f++) {
+    const u = 0.5 - f / 3, b = 5 + f * 4;
+    P[b] = at(u, 0); P[b + 1] = at(u, -0.38); P[b + 2] = at(u - 0.04, -0.3); P[b + 3] = at(u - 0.06, -0.08);
+  }
   return P;
 }
 function fakeHandOpen(wrist, s) {
@@ -1101,7 +1113,7 @@ function demoFlowers(t) {
     const sw = T > 7 ? Math.sin((T - 7) * 2.2) : 0;
     const wr = [W * 0.3 + sw * W * 0.1, H * 0.9];
     // from 11 s the left hand opens and the flowers fall
-    out.push({ key: 'L', pts: T > 11 ? fakeHandOpen(wr, md * 0.17) : fakeFist(wr, Math.sin(T * 1.1) * 0.15 + sw * 0.15, md * 0.17) });
+    out.push({ key: 'L', pts: T > 11 ? fakeHandOpen(wr, md * 0.17) : fakeFist([wr[0], wr[1] - md * 0.12], Math.sin(T * 1.1) * 0.12 + sw * 0.15, md * 0.17) });
   }
   if (T > 0.5 && T < 6) {
     const u = Math.max(0, Math.min(1, (T - 1) / 4));

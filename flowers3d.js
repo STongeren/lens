@@ -278,6 +278,17 @@ export function createFlowerStage(canvas) {
     }
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 8), ribbonMat); knot.position.set(0, 0.005, 0.11); bow.add(knot);
     root.add(bow);
+    const stems = new THREE.Group();
+    const cutMat = new THREE.MeshStandardMaterial({ color: '#9fcf8f', roughness: 0.7 });
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.39996, r = Math.sqrt(i / 11) * 0.03, L = rnd(0.36, 0.46);
+      const cyl = new THREE.CylinderGeometry(0.0075, 0.0075, L, 8); geos.push(cyl);
+      const m = new THREE.Mesh(cyl, stemMat); m.position.set(Math.cos(a) * r, -L / 2 - 0.04, Math.sin(a) * r);
+      m.rotation.z = Math.cos(a) * 0.06; m.rotation.x = Math.sin(a) * 0.06;
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 8), cutMat); cap.rotation.x = Math.PI / 2; cap.position.y = -L / 2; geos.push(cap.geometry);
+      m.add(cap); stems.add(m);
+    }
+    root.add(stems);
 
     // heads arranged on a dome, golden angle, so every bouquet is different
     const n = style === 'tulips' ? 19 : 26, heads = [];
@@ -342,7 +353,7 @@ export function createFlowerStage(canvas) {
     for (const it of items) it.obj.scale.setScalar(0.0001);
     for (const h of heads) h.head.scale.setScalar(0.0001);
     wrap.scale.setScalar(0.0001); bow.scale.setScalar(0.0001);
-    return { root, upper, wrap, bow, heads, items, geos };
+    return { root, upper, wrap, bow, stems, heads, items, geos };
   }
 
   function spawn(want) {
@@ -398,14 +409,14 @@ export function createFlowerStage(canvas) {
       }
       lastPose = { x: pose.x, y: pose.y };
       c.root.visible = age >= 0;
-      const s = pose.size * 3.9;
+      const s = pose.size * 5.2;
       c.root.position.set(pose.x - W / 2, H / 2 - pose.y, 0);
       c.root.scale.setScalar(s);
       c.root.rotation.z = -pose.ang;
       c.upper.rotation.z = -pose.sway * 0.7;
       c.upper.rotation.x = Math.sin(t * 0.9) * 0.02;
       const ws = Math.max(0.0001, easeOutBack(clamp01(age / 0.4)));
-      c.wrap.scale.setScalar(ws); c.bow.scale.setScalar(Math.max(0.0001, easeOutBack(clamp01((age - 0.15) / 0.4))));
+      c.wrap.scale.setScalar(ws); c.stems.scale.set(1, Math.max(0.0001, clamp01(age / 0.5)), 1); c.bow.scale.setScalar(Math.max(0.0001, easeOutBack(clamp01((age - 0.15) / 0.4))));
       for (const h of c.heads) {
         const k = (age - h.delay);
         h.head.scale.setScalar(Math.max(0.0001, easeOutBack(clamp01(k / 0.5))));
