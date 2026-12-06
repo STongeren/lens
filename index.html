@@ -31,6 +31,7 @@
 <canvas id="gl"></canvas>
 <canvas id="fl" style="pointer-events:none"></canvas>
 <canvas id="ov"></canvas>
+<div id="err" style="position:fixed;left:12px;right:12px;bottom:12px;z-index:9;display:none;padding:10px 12px;border-radius:10px;background:rgba(20,20,20,.9);color:#ffb3c6;font:13px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap"></div>
 <div id="start">
   <div id="frame"><i></i><i></i><i></i><i></i></div>
   <h1>Lens</h1>
@@ -45,10 +46,14 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 // ---------------------------------------------------------------- setup
+function showError(msg) { const el = document.getElementById('err'); el.style.display = 'block'; el.textContent = String(msg).slice(0, 400); }
+addEventListener('error', e => showError('Error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
+addEventListener('unhandledrejection', e => showError('Error: ' + (e.reason && e.reason.message || e.reason)));
 const glc = document.getElementById('gl');
 const ov = document.getElementById('ov');
 const g = ov.getContext('2d');
 const gl = glc.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false });
+if (!gl) { showError('This browser has no WebGL2. Update your phone or try Chrome.'); throw new Error('no webgl2'); }
 const statusEl = document.getElementById('status');
 let W = 0, H = 0, DPR = 1;
 
@@ -291,8 +296,8 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new
 
 // history ring buffer for the echo lens
 const HW = 480, HH = 270, HN = 40;
-const histCanvas = new OffscreenCanvas(HW, HH);
-const hctx = histCanvas.getContext('2d');
+const histCanvas = (() => { const c = document.createElement('canvas'); c.width = HW; c.height = HH; return c; })();
+const hctx = histCanvas.getContext('2d', { willReadFrequently: false });
 const histTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D_ARRAY, histTex);
 gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, HW, HH, HN);
@@ -305,7 +310,7 @@ let histHead = 0;
 // glyph atlas for the ascii lens
 const glyphTex = tex2D();
 {
-  const c = new OffscreenCanvas(320, 32), x = c.getContext('2d');
+  const c = (() => { const c = document.createElement('canvas'); c.width = 320; c.height = 32; return c; })(), x = c.getContext('2d');
   x.fillStyle = '#000'; x.fillRect(0, 0, 320, 32);
   x.fillStyle = '#fff'; x.font = 'bold 28px ui-monospace, Consolas, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
   ' .:-=+*#%@'.split('').forEach((ch, i) => x.fillText(ch, i * 32 + 16, 17));
@@ -374,7 +379,10 @@ const sfx = {
 
 // ---------------------------------------------------------------- video source
 let src = null, srcW = 1, srcH = 1, demo = false, lastVideoTime = -1;
-const video = document.createElement('video'); video.playsInline = true; video.muted = true;
+const video = document.createElement('video'); video.playsInline = true; video.muted = true; video.autoplay = true;
+video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.setAttribute('autoplay', '');
+video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.body.appendChild(video);
 const demoCanvas = document.createElement('canvas'); demoCanvas.width = 1280; demoCanvas.height = 720;
 const dctx = demoCanvas.getContext('2d');
 function drawDemoBg(t) {
@@ -399,14 +407,14 @@ async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
     video.srcObject = stream; await video.play();
     src = video; demo = false;
-    statusEl.textContent = 'Loading hand tracking';
-    await loadTracker();
-    return true;
   } catch (e) {
     console.warn(e);
-    statusEl.textContent = 'No camera available. Try the demo.';
+    statusEl.textContent = (e && e.name === 'NotAllowedError') ? 'Camera blocked. Allow the camera for this site in your browser settings and reload.' : 'Camera did not start: ' + (e && (e.name + ' ' + e.message));
     return false;
   }
+  // hand tracking loads in the background so the camera shows right away
+  loadTracker().catch(e => showError('Hand tracking failed to load: ' + (e && e.message || e)));
+  return true;
 }
 
 // ---------------------------------------------------------------- hand tracking
@@ -655,6 +663,34 @@ let hud = true, hintUntil = 0;
 function drawOverlay(dt, now) {
   g.clearRect(0, 0, W, H);
   const acc = MODES[mode].accent.map(v => Math.round(v * 255)).join(',');
+  // a box above every tracked hand, so you can see right away that it works
+  for (const h of hands.values()) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of h.pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const pad = 14 * DPR; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    h.box = h.box || [x0, y0, x1, y1]; h.boxT = h.boxT || now;
+    for (let i = 0; i < 4; i++) h.box[i] += ([x0, y0, x1, y1][i] - h.box[i]) * Math.min(1, dt * 18);
+    const [bx0, by0, bx1, by1] = h.box, L = Math.min(22 * DPR, (bx1 - bx0) / 3), k = Math.min(1, (now - h.boxT) / 250);
+    g.strokeStyle = `rgba(120,255,170,${0.9 * k})`; g.lineWidth = 2.5 * DPR; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(bx0, by0 + L); g.lineTo(bx0, by0); g.lineTo(bx0 + L, by0);
+    g.moveTo(bx1 - L, by0); g.lineTo(bx1, by0); g.lineTo(bx1, by0 + L);
+    g.moveTo(bx1, by1 - L); g.lineTo(bx1, by1); g.lineTo(bx1 - L, by1);
+    g.moveTo(bx0 + L, by1); g.lineTo(bx0, by1); g.lineTo(bx0, by1 - L);
+    g.stroke();
+    const state = bouquet && bouquet.holder === h.key ? 'holding flowers' : h.pen ? 'writing' : (h.fistT || 0) > 0.1 ? 'fist' : lens.on ? 'framing' : 'hand detected';
+    g.font = `600 ${12 * DPR}px system-ui, sans-serif`;
+    const tw = g.measureText(state).width + 16 * DPR, th = 22 * DPR, ty = Math.max(4 * DPR, by0 - th - 6 * DPR);
+    g.fillStyle = `rgba(120,255,170,${0.95 * k})`;
+    g.beginPath(); g.roundRect(bx0, ty, tw, th, 6 * DPR); g.fill();
+    g.fillStyle = `rgba(0,0,0,${k})`; g.textBaseline = 'middle'; g.fillText(state, bx0 + 8 * DPR, ty + th / 2); g.textBaseline = 'alphabetic';
+  }
+  if (src === video && landmarker && hands.size === 0) {
+    g.font = `${15 * DPR}px system-ui, sans-serif`; g.textAlign = 'center';
+    g.fillStyle = `rgba(255,255,255,${0.6 + 0.3 * Math.sin(now / 400)})`;
+    g.fillText('Show your hand to the camera', W / 2, H * 0.5);
+    g.textAlign = 'left';
+  }
   // hands
   if (hud) for (const h of hands.values()) {
     g.lineWidth = 1.4 * DPR; g.strokeStyle = 'rgba(255,255,255,0.35)';
