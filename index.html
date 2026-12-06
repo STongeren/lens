@@ -17,6 +17,19 @@
   #start button.main{background:#eee;color:#000;border-color:#eee}
   #start button.main:hover{background:#fff}
   #status{color:#666;font-size:13px;min-height:18px}
+  #optBtn{position:fixed;left:12px;top:12px;z-index:6;display:none;font:500 13px system-ui,sans-serif;color:#eee;background:rgba(18,18,18,.72);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:8px 14px;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  #optBtn[aria-expanded=true]{background:#eee;color:#111}
+  #opts{position:fixed;left:12px;top:56px;bottom:12px;z-index:6;width:236px;overflow:auto;padding:6px 14px 14px;border-radius:14px;background:rgba(14,14,14,.78);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:14px system-ui,sans-serif;color:#e8e8e8}
+  #opts[hidden]{display:none}
+  #opts .oh{margin:14px 0 4px;font-size:12px;color:#8d8d8d}
+  #opts label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;cursor:pointer;flex-direction:row-reverse}
+  #opts input{appearance:none;-webkit-appearance:none;width:36px;height:21px;border-radius:999px;background:#3a3a3a;position:relative;flex:none;cursor:pointer;transition:background .18s;margin:0}
+  #opts input::after{content:"";position:absolute;left:3px;top:3px;width:15px;height:15px;border-radius:50%;background:#bbb;transition:transform .18s,background .18s}
+  #opts input:checked{background:#f08cab}
+  #opts input:checked::after{transform:translateX(15px);background:#fff}
+  #opts .seg{display:flex;gap:4px;margin:6px 0 2px}
+  #opts .seg button{flex:1;font:12px system-ui,sans-serif;padding:6px 0;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#ccc;cursor:pointer}
+  #opts .seg button.on{background:#f08cab;border-color:#f08cab;color:#1a0a10}
   #frame{width:120px;height:80px;position:relative}
   #frame i{position:absolute;width:18px;height:18px;border-color:#eee;border-style:solid;border-width:0}
   #frame i:nth-child(1){left:0;top:0;border-left-width:2px;border-top-width:2px;animation:c1 2.4s ease-in-out infinite}
@@ -31,6 +44,28 @@
 <canvas id="gl"></canvas>
 <canvas id="fl" style="pointer-events:none"></canvas>
 <canvas id="ov"></canvas>
+<button id="optBtn" aria-expanded="false">Options</button>
+<div id="opts" hidden>
+  <div class="oh">Show</div>
+  <label><input type="checkbox" data-k="box"> Hand box and label</label>
+  <label><input type="checkbox" data-k="skeleton"> Hand lines</label>
+  <label><input type="checkbox" data-k="hints"> Hints and lens bar</label>
+  <div class="oh">Flowers</div>
+  <label><input type="checkbox" data-k="flowers"> Fist makes a bouquet</label>
+  <label><input type="checkbox" data-k="handFront"> Fingers in front of stems</label>
+  <label><input type="checkbox" data-k="writing"> Write in the air</label>
+  <label><input type="checkbox" data-k="shake"> Shake loses petals</label>
+  <div class="seg" data-k="style"><button data-v="auto">Mix</button><button data-v="tulips">Tulips</button><button data-v="roses">Roses</button><button data-v="pastel">Pastel</button></div>
+  <div class="oh">Look</div>
+  <label><input type="checkbox" data-k="dreamy"> Dreamy film look</label>
+  <label><input type="checkbox" data-k="orbs"> Floating lights</label>
+  <div class="oh">Lenses</div>
+  <label><input type="checkbox" data-k="lens"> Frame with two hands</label>
+  <label><input type="checkbox" data-k="cut"> Hold still to cut glass</label>
+  <label><input type="checkbox" data-k="swipe"> Swipe to switch lens</label>
+  <div class="oh">Sound</div>
+  <label><input type="checkbox" data-k="sound"> Sound</label>
+</div>
 <div id="err" style="position:fixed;left:12px;right:12px;bottom:12px;z-index:9;display:none;padding:10px 12px;border-radius:10px;background:rgba(20,20,20,.9);color:#ffb3c6;font:13px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap"></div>
 <div id="start">
   <div id="frame"><i></i><i></i><i></i><i></i></div>
@@ -79,7 +114,7 @@ uniform sampler2D uVideo; uniform sampler2DArray uHist; uniform sampler2D uGlyph
 uniform vec2 uRes; uniform vec2 uK; uniform float uTime, uDpr;
 uniform vec2 uQ[4]; uniform vec2 uC; uniform float uLens;
 uniform int uMode, uPrev; uniform float uMix;
-uniform float uHead, uHistN; uniform vec3 uAccent; uniform float uFlash, uCharge;
+uniform float uHead, uHistN; uniform vec3 uAccent; uniform float uFlash, uCharge, uDreamy;
 out vec4 o;
 vec2 toV(vec2 s){ vec2 v = 0.5 + (s - 0.5) * uK; v.x = 1.0 - v.x; return v; }
 vec3 vid(vec2 s){ return texture(uVideo, toV(s)).rgb; }
@@ -202,7 +237,18 @@ void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 s = px / uRes;
   vec3 col = vid(s);
-  vec2 vg = s - 0.5; col *= 1.0 - dot(vg, vg) * 0.55;
+  if (uDreamy > 0.001) {
+    vec2 o2 = vec2(2.5 * uDpr) / uRes;
+    vec3 soft = (vid(s + vec2(o2.x, 0.0)) + vid(s - vec2(o2.x, 0.0)) + vid(s + vec2(0.0, o2.y)) + vid(s - vec2(0.0, o2.y))) * 0.25;
+    vec3 d = mix(col, soft, 0.55);
+    d = d * 0.86 + vec3(0.075, 0.055, 0.065);
+    d *= vec3(1.05, 0.97, 1.0);
+    d = mix(vec3(luma(d)), d, 0.82);
+    d += smoothstep(0.55, 1.0, luma(d)) * vec3(0.06, 0.03, 0.04);
+    d += (hash(px + fract(uTime * 7.0) * 100.0) - 0.5) * 0.07;
+    col = mix(col, d, uDreamy);
+  }
+  vec2 vg = s - 0.5; col *= 1.0 - dot(vg, vg) * (0.55 + 0.35 * uDreamy);
   if (uLens > 0.001) {
     vec2 q = invB(px / uRes.y, uQ[0] / uRes.y, uQ[1] / uRes.y, uQ[2] / uRes.y, uQ[3] / uRes.y);
     float inside = (q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0) ? 1.0 : 0.0;
@@ -341,7 +387,7 @@ addEventListener('resize', () => stage?.resize(W, H));
 let ac = null, master = null, recDest = null;
 function audioInit() {
   if (ac) return;
-  ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+  ac = new AudioContext(); master = ac.createGain(); master.gain.value = opt.sound ? 0.5 : 0; master.connect(ac.destination);
   recDest = ac.createMediaStreamDestination(); master.connect(recDest);
 }
 function noiseBuf(dur) {
@@ -509,7 +555,7 @@ function updateLens(dt, now) {
     let area = 0; for (let i = 0; i < 4; i++) { const p = pts[i], q = pts[(i + 1) % 4]; area += p[0] * q[1] - q[0] * p[1]; }
     area = Math.abs(area) / 2;
     const md = Math.min(W, H);
-    want = area > (0.13 * md) ** 2 && !a.pinch && !b.pinch && !a.held && !b.held;
+    want = opt.lens && area > (0.13 * md) ** 2 && !a.pinch && !b.pinch && !a.held && !b.held;
   }
   if (want) {
     let move = 0;
@@ -519,7 +565,7 @@ function updateLens(dt, now) {
     const speed = move / 4 / dt / DPR;
     lens.moved += move / 4;
     if (!lens.armed && lens.moved > Math.min(W, H) * 0.12) lens.armed = true;
-    if (lens.armed && autoCut && now - lens.openT > 700 && speed < 70) {
+    if (lens.armed && opt.cut && now - lens.openT > 700 && speed < 70) {
       lens.charge += dt / 1.1;
       const tk = Math.floor(lens.charge * 4); if (tk > lens.ticks && tk < 4) { sfx.tick(tk); } lens.ticks = tk;
       if (lens.charge >= 1) cut();
@@ -528,7 +574,20 @@ function updateLens(dt, now) {
   lens.alpha += ((lens.on ? 1 : 0) - lens.alpha) * Math.min(1, dt * (lens.on ? 14 : 18));
   lens.flash = Math.max(0, lens.flash - dt * 3);
 }
-let autoCut = true;
+const OPT_DEFAULT = { box: true, skeleton: true, hints: true, flowers: true, handFront: true, writing: true, shake: true, style: 'auto', dreamy: true, orbs: true, lens: true, cut: true, swipe: true, sound: true };
+const opt = Object.assign({}, OPT_DEFAULT, (() => { try { return JSON.parse(localStorage.getItem('lens-opts') || '{}'); } catch { return {}; } })());
+function saveOpt() { try { localStorage.setItem('lens-opts', JSON.stringify(opt)); } catch {} applyOpt(); }
+function applyOpt() {
+  if (master) master.gain.value = opt.sound ? 0.5 : 0;
+  if (!opt.flowers && bouquet) dropBouquet();
+  document.querySelectorAll('#opts input[data-k]').forEach(i => { i.checked = !!opt[i.dataset.k]; });
+  document.querySelectorAll('#opts .seg button').forEach(b => b.classList.toggle('on', opt.style === b.dataset.v));
+}
+document.querySelectorAll('#opts input[data-k]').forEach(i => i.addEventListener('change', () => { opt[i.dataset.k] = i.checked; saveOpt(); }));
+document.querySelectorAll('#opts .seg button').forEach(b => b.addEventListener('click', () => { opt.style = b.dataset.v; saveOpt(); }));
+const optBtn = document.getElementById('optBtn'), optPanel = document.getElementById('opts');
+optBtn.addEventListener('click', () => { const open = optPanel.hidden; optPanel.hidden = !open; optBtn.setAttribute('aria-expanded', String(open)); });
+let dreamy = 0; // soft film look while you hold flowers
 
 // ---------------------------------------------------------------- glass shards
 const shards = [];
@@ -689,11 +748,52 @@ function burst(x, y, n, rgb) {
 }
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
 let hud = true, hintUntil = 0;
+const maskC = document.createElement('canvas'), mctx = maskC.getContext('2d');
+function hull(pts) {
+  const P = pts.map(p => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of P.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+// put the real hand back on top of the stems, so the bouquet sits IN your fist
+function drawHandInFront() {
+  if (!bouquet || !src || now0 - bouquet.bornAt < 0) return;
+  const h = hands.get(bouquet.holder); if (!h) return;
+  if (maskC.width !== W || maskC.height !== H) { maskC.width = W; maskC.height = H; }
+  const Hl = hull(h.pts), cx = Hl.reduce((a, p) => a + p[0], 0) / Hl.length, cy = Hl.reduce((a, p) => a + p[1], 0) / Hl.length;
+  mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.globalCompositeOperation = 'source-over'; mctx.clearRect(0, 0, W, H);
+  mctx.filter = `blur(${5 * DPR}px)`; mctx.fillStyle = '#fff'; mctx.beginPath();
+  Hl.forEach((p, i) => { const x = cx + (p[0] - cx) * 1.12, y = cy + (p[1] - cy) * 1.12; i ? mctx.lineTo(x, y) : mctx.moveTo(x, y); });
+  mctx.closePath(); mctx.fill(); mctx.filter = 'none';
+  mctx.globalCompositeOperation = 'source-in';
+  const [kx, ky] = coverK(), dw = W / kx, dh = H / ky;
+  mctx.setTransform(-1, 0, 0, 1, W, 0); mctx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.globalCompositeOperation = 'source-over';
+  g.drawImage(maskC, 0, 0);
+}
+const orbs = Array.from({ length: 16 }, () => ({ x: Math.random(), y: Math.random(), r: 0.02 + Math.random() * 0.05, sp: 0.01 + Math.random() * 0.02, ph: Math.random() * 6 }));
+function drawOrbs(dt, now) {
+  if (dreamy < 0.02) return;
+  for (const o of orbs) {
+    o.y -= o.sp * dt; if (o.y < -0.1) { o.y = 1.1; o.x = Math.random(); }
+    const x = (o.x + Math.sin(now / 3000 + o.ph) * 0.02) * W, y = o.y * H, r = o.r * Math.min(W, H);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    const a = dreamy * (0.1 + 0.06 * Math.sin(now / 900 + o.ph));
+    gr.addColorStop(0, `rgba(255,214,230,${a})`); gr.addColorStop(0.6, `rgba(255,190,215,${a * 0.5})`); gr.addColorStop(1, 'rgba(255,190,215,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+}
+let now0 = 0;
 function drawOverlay(dt, now) {
   g.clearRect(0, 0, W, H);
+  now0 = now;
+  if (opt.handFront) drawHandInFront();
+  if (opt.orbs) drawOrbs(dt, now);
   const acc = MODES[mode].accent.map(v => Math.round(v * 255)).join(',');
   // a box above every tracked hand, so you can see right away that it works
-  for (const h of hands.values()) {
+  if (opt.box) for (const h of hands.values()) {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const p of h.pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
     const pad = 14 * DPR; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
@@ -721,7 +821,8 @@ function drawOverlay(dt, now) {
     g.textAlign = 'left';
   }
   // hands
-  if (hud) for (const h of hands.values()) {
+  if (opt.skeleton) for (const h of hands.values()) {
+    if (bouquet && bouquet.holder === h.key) continue;
     g.lineWidth = 1.4 * DPR; g.strokeStyle = 'rgba(255,255,255,0.35)';
     g.beginPath(); for (const [a, b] of BONES) { g.moveTo(...h.pts[a]); g.lineTo(...h.pts[b]); } g.stroke();
     g.fillStyle = 'rgba(255,255,255,0.6)';
@@ -767,7 +868,7 @@ function drawOverlay(dt, now) {
   }
   drawFlowers(dt, now);
   // mode strip + hints
-  if (hud) {
+  if (opt.hints) {
     const s = 11 * DPR; g.font = `${s}px ui-monospace, Consolas, monospace`;
     const x0 = 24 * DPR, y0 = H - 26 * DPR;
     MODES.forEach((m, i) => {
@@ -786,14 +887,13 @@ function drawOverlay(dt, now) {
       g.fillStyle = `rgba(255,255,255,${0.75 * ha})`; g.textAlign = 'center';
       g.fillText(msg, W / 2, 40 * DPR);
       g.fillStyle = `rgba(255,255,255,${0.4 * ha})`;
-      g.fillText('1-8 lens   swipe switch   space cut   R record   A auto-cut   H hide', W / 2, 62 * DPR);
+      g.fillText('Options on the left   1-8 lens   R record   H hide', W / 2, 62 * DPR);
       g.textAlign = 'left';
     }
     if (rec) { g.fillStyle = `rgba(255,60,60,${0.6 + 0.4 * Math.sin(now / 200)})`; g.beginPath(); g.arc(W - 30 * DPR, 30 * DPR, 6 * DPR, 0, 7); g.fill();
       g.fillStyle = '#fff'; g.font = `${12 * DPR}px ui-monospace, monospace`; g.textAlign = 'right'; g.fillText(((now - recStart) / 1000).toFixed(1) + 's', W - 44 * DPR, 34 * DPR); g.textAlign = 'left'; }
-    if (!autoCut) { g.fillStyle = 'rgba(255,255,255,0.5)'; g.font = `${11 * DPR}px ui-monospace, monospace`; g.fillText('auto-cut off', x0, 30 * DPR); }
-    if (src === video && landmarker) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = `${11 * DPR}px ui-monospace, monospace`; g.fillText(`tracking ${trackerInfo}  ${Math.round(detectMs)} ms  hands ${hands.size}`, x0, 30 * DPR); }
-    if (src === video && !landmarker) { g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `${13 * DPR}px system-ui`; g.fillText('loading hand tracking', x0, 30 * DPR); }
+    if (src === video && landmarker) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = `${11 * DPR}px ui-monospace, monospace`; g.textAlign = 'right'; g.fillText(`tracking ${trackerInfo}  ${Math.round(detectMs)} ms  hands ${hands.size}`, W - 16 * DPR, 30 * DPR); g.textAlign = 'left'; }
+    if (src === video && !landmarker) { g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `${13 * DPR}px system-ui`; g.textAlign = 'right'; g.fillText('loading hand tracking', W - 16 * DPR, 30 * DPR); g.textAlign = 'left'; }
   }
 }
 
@@ -804,6 +904,7 @@ function setMode(m, dir = 1) {
 }
 let swipeCool = 0;
 function checkSwipe(dt) {
+  if (!opt.swipe) return;
   swipeCool -= dt;
   if (lens.on || swipeCool > 0 || hands.size !== 1) return;
   const h = [...hands.values()][0]; if (h.pinch || h.held || h.pen || (bouquet && bouquet.holder === h.key)) return;
@@ -870,7 +971,7 @@ const charParts = [];
 function inkLength() { let L = 0; for (const s of ink.strokes) for (let i = 1; i < s.pts.length; i++) L += dist(s.pts[i - 1], s.pts[i]); return L; }
 function updatePens(dt, now) {
   for (const h of hands.values()) {
-    const p = penPose(h) && !lens.on && !h.held;
+    const p = opt.writing && penPose(h) && !lens.on && !h.held;
     h.penN = Math.max(-4, Math.min(4, (h.penN || 0) + (p ? 1 : -1)));
     const was = h.pen;
     if (!was && h.penN >= 3) h.pen = true; else if (was && h.penN <= -3) h.pen = false;
@@ -913,7 +1014,7 @@ function finishWriting(now) {
 function spawnBouquet(holder, now, delay) {
   if (bouquet) dropBouquet();
   bouquet = { holder, bornAt: now + delay, x: 0, y: 0, ang: 0, size: 100, sway: 0, swayV: 0, lost: 0 };
-  stage?.spawn();
+  stage?.spawn(opt.style);
   const pose = handGrip(hands.get(holder)); Object.assign(bouquet, { x: pose.grip[0], y: pose.grip[1], ang: pose.ang, size: pose.size });
 }
 // close your hand as if holding stems -> a bouquet grows in it; open it -> the flowers fall
@@ -926,7 +1027,7 @@ function updateFists(dt, now) {
     if (bouquet && bouquet.holder === h.key) {
       if (h.fistT > 0.2) bouquet.closedOnce = true;
       if (bouquet.closedOnce && h.openT > 0.3 && now - bouquet.bornAt > 1200) dropBouquet();
-    } else if (!bouquet && h.fistT > 0.45 && !ink.cur && !ink.strokes.length && !ink.flyers.length) {
+    } else if (opt.flowers && !bouquet && h.fistT > 0.45 && !ink.cur && !ink.strokes.length && !ink.flyers.length) {
       spawnBouquet(h.key, now, 0); bouquet.closedOnce = true; sfx.bloom();
       const p = handGrip(h); burst(p.grip[0], p.grip[1], 24, [255, 190, 210]);
     }
@@ -935,7 +1036,7 @@ function updateFists(dt, now) {
 function handGrip(h) {
   const P = h.pts;
   const k = [0, 1].map(i => (P[5][i] + P[9][i] + P[13][i] + P[17][i]) / 4);
-  return { grip: [k[0] * 0.75 + P[0][0] * 0.25, k[1] * 0.75 + P[0][1] * 0.25], ang: Math.atan2(k[0] - P[0][0], -(k[1] - P[0][1])), size: dist(P[0], P[9]) };
+  return { grip: [k[0] * 0.9 + P[0][0] * 0.1, k[1] * 0.9 + P[0][1] * 0.1], ang: Math.atan2(k[0] - P[0][0], -(k[1] - P[0][1])), size: Math.max(dist(P[0], P[9]), dist(P[5], P[17]) * 1.45) };
 }
 
 function updateBouquet(dt, now) {
@@ -1071,7 +1172,8 @@ function frame(now) {
   updatePens(dt, now);
   updateFists(dt, now);
   updateBouquet(dt, now);
-  stage?.render(now, bouquet && { x: bouquet.x, y: bouquet.y, ang: bouquet.ang, size: bouquet.size, sway: bouquet.sway, age: (now - bouquet.bornAt) / 1000 }, dt);
+  dreamy += ((opt.dreamy && bouquet && now - bouquet.bornAt > -200 ? 1 : 0) - dreamy) * Math.min(1, dt * 2.5);
+  stage?.render(now, bouquet && { x: bouquet.x, y: bouquet.y, ang: bouquet.ang, size: bouquet.size, sway: bouquet.sway, age: (now - bouquet.bornAt) / 1000, shake: opt.shake }, dt);
   checkSwipe(dt);
   modeMix = Math.min(1, modeMix + dt / 0.45);
 
@@ -1090,7 +1192,7 @@ function frame(now) {
   gl.uniform2fv(U.uQ, new Float32Array(Q.flat())); gl.uniform2f(U.uC, ...lens.c); gl.uniform1f(U.uLens, a);
   gl.uniform1i(U.uMode, mode); gl.uniform1i(U.uPrev, prevMode); gl.uniform1f(U.uMix, modeMix);
   gl.uniform1f(U.uHead, histHead); gl.uniform1f(U.uHistN, HN);
-  gl.uniform3f(U.uAccent, ...MODES[mode].accent); gl.uniform1f(U.uFlash, lens.flash); gl.uniform1f(U.uCharge, lens.charge);
+  gl.uniform3f(U.uAccent, ...MODES[mode].accent); gl.uniform1f(U.uFlash, lens.flash); gl.uniform1f(U.uCharge, lens.charge); gl.uniform1f(U.uDreamy, dreamy);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
   // to screen, then glass on top
@@ -1111,6 +1213,7 @@ function begin(isDemo) {
   document.getElementById('start').style.opacity = 0;
   setTimeout(() => document.getElementById('start').style.display = 'none', 500);
   hintUntil = performance.now() + 9000;
+  optBtn.style.display = 'block'; applyOpt();
   if (!running) { running = true; requestAnimationFrame(frame); }
 }
 document.getElementById('go').onclick = async () => { audioInit(); const ok = await startCamera(); if (ok) begin(false); };
@@ -1119,8 +1222,8 @@ addEventListener('keydown', e => {
   if (e.key >= '1' && e.key <= '8') setMode(+e.key - 1, +e.key - 1 > mode ? 1 : -1);
   else if (e.key === ' ') { e.preventDefault(); if (lens.on) cut(); }
   else if (e.key === 'r' || e.key === 'R') toggleRec();
-  else if (e.key === 'h' || e.key === 'H') hud = !hud;
-  else if (e.key === 'a' || e.key === 'A') autoCut = !autoCut;
+  else if (e.key === 'h' || e.key === 'H') { opt.hints = opt.skeleton = opt.box = !opt.hints; saveOpt(); }
+  else if (e.key === 'a' || e.key === 'A') { opt.cut = !opt.cut; saveOpt(); }
   else if (e.key === 'ArrowRight') setMode(mode + 1, 1);
   else if (e.key === 'ArrowLeft') setMode(mode - 1, -1);
   else if (e.key === 'f' || e.key === 'F') { const k = [...hands.keys()][0]; if (k) { ink.writer = null; ink.strokes = [{ pts: [[W / 2, H / 2], [W / 2 + 1, H / 2]] }]; ink.writer = '_'; finishWriting(performance.now()); } }

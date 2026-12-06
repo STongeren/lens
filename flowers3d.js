@@ -17,6 +17,12 @@ const ROSE_PALS = [
   { base: '#e94f86', inner: '#b01656', tip: '#ff9cbf' },
   { base: '#ead3d9', inner: '#d9a9b6', tip: '#fbf6f6' },   // white
 ];
+const TULIP_PALS = [
+  { base: '#f4a3bf', inner: '#d86f95', tip: '#ffe4ee' },   // pale pink
+  { base: '#ee7fa6', inner: '#c9467a', tip: '#ffc9dc' },   // pink
+  { base: '#f6ecef', inner: '#e6cbd4', tip: '#ffffff' },   // white
+  { base: '#f9c9d8', inner: '#eb9ab6', tip: '#fff6f9' },   // blush
+];
 const PEONY_PALS = [
   { base: '#e8457f', inner: '#b8185a', tip: '#ff9ec0' },
   { base: '#f07aa3', inner: '#d4497c', tip: '#ffc8da' },
@@ -78,7 +84,7 @@ export function createFlowerStage(canvas) {
   const stemMat = new THREE.MeshStandardMaterial({ color: '#4f8a52', roughness: 0.6 });
   const calyxMat = new THREE.MeshStandardMaterial({ color: '#3f7444', roughness: 0.6 });
   const breathMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, emissive: '#3a2a30' });
-  const ribbonMat = new THREE.MeshPhysicalMaterial({ color: '#e0457a', roughness: 0.32, sheen: 1, sheenColor: new THREE.Color('#ffc2d6'), clearcoat: 0.4, side: THREE.DoubleSide });
+  const ribbonMat = new THREE.MeshPhysicalMaterial({ color: pick(['#e0457a', '#f7e6ea', '#f3a5bf']), roughness: 0.32, sheen: 1, sheenColor: new THREE.Color('#ffc2d6'), clearcoat: 0.4, side: THREE.DoubleSide });
 
   let current = null;
   const falling = [];
@@ -95,10 +101,13 @@ export function createFlowerStage(canvas) {
     let R, N, pal, opts;
     if (type === 'peony') { R = rnd(0.1, 0.125); N = Math.round(rnd(34, 42)); pal = pick(PEONY_PALS); }
     else if (type === 'spray') { R = rnd(0.05, 0.06); N = 12; pal = pick(ROSE_PALS); }
+    else if (type === 'tulip') { R = rnd(0.078, 0.092); N = 6; pal = pick(TULIP_PALS); }
     else if (type === 'ranunculus') { R = rnd(0.07, 0.085); N = 48; pal = pick([ROSE_PALS[2], ROSE_PALS[4], PEONY_PALS[1]]); }
     else { R = rnd(0.075, 0.095); N = Math.round(rnd(20, 26)); pal = pick(ROSE_PALS); }
     for (let k = 0; k < 4; k++) {
-      opts = type === 'peony'
+      opts = type === 'tulip'
+        ? { cup: 1.9, curl: 0.04 + k * 0.03, ruffle: 0, wide: 1.2, seed: k + Math.random() * 6 }
+        : type === 'peony'
         ? { cup: 1.4 - k * 0.2, curl: 0.05 + k * 0.08, ruffle: 1.2, wide: 1.35, seed: k * 2.1 + Math.random() * 6 }
         : type === 'ranunculus'
           ? { cup: 2.0, curl: 0, ruffle: 0.1, wide: 1.3, seed: k * 3 + Math.random() * 6 }
@@ -108,6 +117,17 @@ export function createFlowerStage(canvas) {
     const openMul = type === 'spray' ? 0.55 : 1;
     for (let i = 0; i < N; i++) {
       const t = i / (N - 1);
+      if (type === 'tulip') {
+        const pivot = new THREE.Group(); pivot.rotation.y = i * Math.PI / 3 + rnd(-0.06, 0.06);
+        const hold = new THREE.Group(); hold.position.z = R * 0.06; pivot.add(hold);
+        const inner = i % 2 === 1;
+        const m = new THREE.Mesh(geos[inner ? 0 : 2], petalMat);
+        const s = R * (inner ? 1.45 : 1.6);
+        m.scale.set(s * 0.78, s, s); m.userData.petal = true;
+        hold.add(m); head.add(pivot);
+        petals.push({ hold, closed: 0.02, open: (inner ? 0.14 : 0.3) + rnd(-0.04, 0.06), d: inner ? 0.3 : 0 });
+        continue;
+      }
       const pivot = new THREE.Group(); pivot.rotation.y = type === 'ranunculus' ? (i % 8) * Math.PI / 4 + Math.floor(i / 8) * 0.4 : i * 2.39996 + rnd(-0.1, 0.1);
       const hold = new THREE.Group(); hold.position.z = R * (0.03 + (type === 'peony' ? 0.3 : 0.22) * t); pivot.add(hold);
       const m = new THREE.Mesh(geos[Math.min(3, Math.floor(t * 4))], petalMat);
@@ -219,7 +239,14 @@ export function createFlowerStage(canvas) {
     return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
   }
 
-  function build() {
+  const STYLES = ['tulips', 'roses', 'pastel'];
+  let styleIdx = Math.floor(Math.random() * 3);
+  const STYLE_TYPES = {
+    tulips: ['tulip', 'tulip', 'tulip', 'tulip', 'tulip', 'tulip', 'breath'],
+    roses: ['rose', 'rose', 'rose', 'rose', 'rose', 'peony', 'peony', 'ranunculus', 'ranunculus', 'hydrangea', 'hydrangea', 'spray', 'breath', 'breath'],
+    pastel: ['tulip', 'tulip', 'tulip', 'ranunculus', 'ranunculus', 'hydrangea', 'peony', 'breath', 'spray'],
+  };
+  function build(style) {
     const root = new THREE.Group(), upper = new THREE.Group(), items = [], geos = [];
     upper.position.y = 0.3; root.add(upper);
     const toUpper = v => v.clone().sub(new THREE.Vector3(0, 0.3, 0));
@@ -227,7 +254,11 @@ export function createFlowerStage(canvas) {
     // paper: blush outside, white inside, plus satin ribbon and bow
     const wrapOut = makeWrap('#f3c3d1', 1.07, rnd(0, 6)); wrapOut.rotation.y = 0.3;
     const wrapIn = makeWrap('#fbf2f0', 1.0, rnd(0, 6));
-    const wrap = new THREE.Group(); wrap.add(wrapOut, wrapIn); root.add(wrap);
+    const sheer = makeWrap('#ffffff', 1.16, rnd(0, 6)); sheer.rotation.y = -0.5;
+    sheer.material = new THREE.MeshPhysicalMaterial({ color: '#fff7fa', transparent: true, opacity: 0.42, roughness: 0.25, sheen: 1, sheenColor: new THREE.Color('#ffe0ec'), side: THREE.DoubleSide, depthWrite: false });
+    sheer.renderOrder = 5;
+    const wrap = new THREE.Group(); wrap.add(wrapOut, wrapIn, sheer); root.add(wrap);
+    geos.push(sheer.geometry);
     geos.push(wrapOut.geometry, wrapIn.geometry);
     const FLAP = ['#f6cad8', '#fffaf8', '#f9e0e8', '#fffaf8', '#f3bfd0'];
     for (let i = 0; i < 5; i++) {
@@ -238,7 +269,7 @@ export function createFlowerStage(canvas) {
       f.scale.set(0.5, 0.74, 0.5);
       wrap.add(f);
     }
-    const bow = new THREE.Group(); bow.position.y = 0.02;
+    const bow = new THREE.Group(); bow.position.y = 0.07; bow.scale.setScalar(1.15);
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 10, 48), ribbonMat); band.rotation.x = Math.PI / 2; band.scale.set(1, 1, 1.6); bow.add(band);
     for (const sgn of [-1, 1]) {
       const loop = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 12, 40), ribbonMat);
@@ -249,11 +280,12 @@ export function createFlowerStage(canvas) {
     root.add(bow);
 
     // heads arranged on a dome, golden angle, so every bouquet is different
-    const n = 26, heads = [];
+    const n = style === 'tulips' ? 19 : 26, heads = [];
     for (let i = 0; i < n; i++) {
       const a = i * 2.39996 + rnd(-0.2, 0.2), r = Math.sqrt((i + 0.5) / n);
-      const pos = new THREE.Vector3(Math.cos(a) * r * 0.38, 0.6 + (1 - r * r) * 0.14 + rnd(-0.02, 0.02), Math.sin(a) * r * 0.22 + 0.05);
-      const type = i === 0 ? 'peony' : pick(['rose', 'rose', 'rose', 'rose', 'rose', 'peony', 'peony', 'ranunculus', 'ranunculus', 'hydrangea', 'hydrangea', 'spray', 'breath', 'breath']);
+      const lift = style === 'tulips' ? 0.03 : 0;
+      const pos = new THREE.Vector3(Math.cos(a) * r * 0.36, 0.6 + lift + (1 - r * r) * (0.14 + lift) + rnd(-0.03, 0.03), Math.sin(a) * r * 0.22 + 0.05);
+      const type = i === 0 ? (style === 'roses' ? 'peony' : 'tulip') : pick(STYLE_TYPES[style]);
       const f = type === 'breath' ? makeBreath() : type === 'hydrangea' ? makeHydrangea() : makeHead(type);
       geos.push(...f.geos);
       const dir = new THREE.Vector3(pos.x * 1.1, pos.y - 0.25, pos.z + 0.45).normalize();
@@ -267,7 +299,14 @@ export function createFlowerStage(canvas) {
       const delay = 0.35 + r * 0.9 + rnd(0, 0.15);
       heads.push({ ...f, delay, seed: Math.random() * 6 });
       // a glossy rose leaf under some heads
-      if (type !== 'breath' && Math.random() < 0.55) {
+      if (type === 'tulip' && Math.random() < 0.45) {
+        const lg = leafGeo(false, '#4f8a5a', '#8cbf94'); geos.push(lg);
+        const leaf = new THREE.Mesh(lg, leafMat);
+        const out = new THREE.Vector3(pos.x * 1.4, 0.9, pos.z + 0.15).normalize();
+        leaf.quaternion.setFromUnitVectors(Y, out); leaf.position.copy(toUpper(new THREE.Vector3(pos.x * 0.5, 0.42, pos.z * 0.5)));
+        const sc = rnd(0.2, 0.28); leaf.scale.set(sc * 0.32, sc, sc * 0.32); upper.add(leaf);
+        items.push({ obj: leaf, delay: delay + 0.1, s: sc, sx: 0.32 });
+      } else if (type !== 'breath' && type !== 'tulip' && Math.random() < 0.55) {
         const lg = leafGeo(false, '#2c5f37', '#5e9a5f'); geos.push(lg);
         const leaf = new THREE.Mesh(lg, leafMat);
         const out = new THREE.Vector3(pos.x, 0.05, pos.z + 0.1).normalize().add(new THREE.Vector3(0, 0.4, 0)).normalize();
@@ -306,10 +345,25 @@ export function createFlowerStage(canvas) {
     return { root, upper, wrap, bow, heads, items, geos };
   }
 
-  function spawn() {
+  function spawn(want) {
     if (current) drop();
-    current = build();
+    const style = STYLES.includes(want) ? want : STYLES[styleIdx++ % STYLES.length];
+    current = build(style); current.style = style;
+    ribbonMat.color.set(current.style === 'tulips' ? '#f7e6ea' : pick(['#e0457a', '#f3a5bf']));
   }
+  // shaking the bouquet lets a few petals go
+  function shed(c, n) {
+    c.root.updateMatrixWorld(true);
+    const s = c.root.scale.x;
+    for (let j = 0; j < n; j++) {
+      const h = pick(c.heads); if (!h.petals.length) continue;
+      const p = h.petals.filter(q => !q.gone).pop(); if (!p || !p.hold.children[0]) continue;
+      p.gone = true; const m = p.hold.children[0];
+      scene.attach(m);
+      falling.push({ m, petal: true, t: 0, life: rnd(2.2, 3.2), s0: m.scale.clone(), v: new THREE.Vector3(rnd(-0.3, 0.3) * s, rnd(0, 0.3) * s, rnd(0, 0.3) * s), av: new THREE.Vector3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), ph: Math.random() * 6 });
+    }
+  }
+  let lastPose = null, shedCool = 0;
 
   function drop() {
     if (!current) return;
@@ -337,8 +391,14 @@ export function createFlowerStage(canvas) {
     const t = now / 1000;
     if (current && pose) {
       const c = current, age = pose.age;
+      if (lastPose && age > 2.2 && pose.shake !== false) {
+        const sp = Math.hypot(pose.x - lastPose.x, pose.y - lastPose.y) / Math.max(dt, 1e-3) / H;
+        shedCool -= dt;
+        if (sp > 1.6 && shedCool <= 0) { shed(c, 2 + Math.floor(Math.random() * 3)); shedCool = 0.25; }
+      }
+      lastPose = { x: pose.x, y: pose.y };
       c.root.visible = age >= 0;
-      const s = pose.size * 4.3;
+      const s = pose.size * 3.9;
       c.root.position.set(pose.x - W / 2, H / 2 - pose.y, 0);
       c.root.scale.setScalar(s);
       c.root.rotation.z = -pose.ang;
@@ -353,7 +413,7 @@ export function createFlowerStage(canvas) {
         if (k > 0.05 && !h.sparked) { h.sparked = true; c.root.updateMatrixWorld(true); sparkle(h.head.getWorldPosition(new THREE.Vector3()), s, h.petals.length ? 7 : 3); }
         for (const p of h.petals) p.hold.rotation.x = p.closed + (p.open - p.closed) * easeOutCubic(clamp01((b - p.d) / 0.55));
       }
-      for (const it of c.items) it.obj.scale.setScalar(Math.max(0.0001, it.s * easeOutBack(clamp01((age - it.delay) / 0.45))));
+      for (const it of c.items) { const k = Math.max(0.0001, it.s * easeOutBack(clamp01((age - it.delay) / 0.45))); it.sx ? it.obj.scale.set(k * it.sx, k, k * it.sx) : it.obj.scale.setScalar(k); }
     } else if (current && !pose) current.root.visible = false;
 
     for (let i = falling.length - 1; i >= 0; i--) {
