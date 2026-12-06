@@ -403,15 +403,34 @@ function drawDemoBg(t) {
 
 async function startCamera() {
   statusEl.textContent = 'Asking for the camera';
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
-    video.srcObject = stream; await video.play();
-    src = video; demo = false;
-  } catch (e) {
-    console.warn(e);
-    statusEl.textContent = (e && e.name === 'NotAllowedError') ? 'Camera blocked. Allow the camera for this site in your browser settings and reload.' : 'Camera did not start: ' + (e && (e.name + ' ' + e.message));
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { statusEl.textContent = 'This page needs https and a browser with camera support.'; return false; }
+  const tries = [
+    { video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false },
+    { video: true, audio: false },
+  ];
+  let stream = null, err = null;
+  for (const c of tries) {
+    try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) { err = e; if (e && e.name === 'NotAllowedError' && !/system/i.test(e.message || '')) break; }
+  }
+  if (!stream) {
+    console.warn(err);
+    let browserState = '';
+    try { browserState = (await navigator.permissions.query({ name: 'camera' })).state; } catch {}
+    const n = err && err.name, m = (err && err.message) || '';
+    let msg;
+    if (n === 'NotAllowedError' && (/system/i.test(m) || browserState === 'granted')) msg = 'Windows is blocking the camera. Open Settings > Privacy & security > Camera and turn on "Let desktop apps access your camera", then reload.';
+    else if (n === 'NotAllowedError') msg = 'The browser blocked the camera. Click the camera icon in the address bar, choose Allow, then reload.';
+    else if (n === 'NotFoundError' || n === 'OverconstrainedError') msg = 'No camera found on this device.';
+    else if (n === 'NotReadableError' || n === 'AbortError') msg = 'The camera is in use by another app (Teams, Zoom, Camera, OBS). Close it and try again.';
+    else msg = 'Camera did not start.';
+    statusEl.textContent = msg;
+    showError(msg + '\n(' + n + ': ' + m + (browserState ? ', browser permission: ' + browserState : '') + ')');
     return false;
   }
+  try { video.srcObject = stream; await video.play(); }
+  catch (e) { showError('Video did not play: ' + (e && e.name + ' ' + e.message)); }
+  src = video; demo = false;
+  document.getElementById('err').style.display = 'none';
   // hand tracking loads in the background so the camera shows right away
   loadTracker().catch(e => showError('Hand tracking failed to load: ' + (e && e.message || e)));
   return true;
