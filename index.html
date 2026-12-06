@@ -381,7 +381,7 @@ const sfx = {
 let src = null, srcW = 1, srcH = 1, demo = false, lastVideoTime = -1;
 const video = document.createElement('video'); video.playsInline = true; video.muted = true; video.autoplay = true;
 video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.setAttribute('autoplay', '');
-video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+video.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
 document.body.appendChild(video);
 const demoCanvas = document.createElement('canvas'); demoCanvas.width = 1280; demoCanvas.height = 720;
 const dctx = demoCanvas.getContext('2d');
@@ -427,8 +427,18 @@ async function loadTracker() {
     baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate },
     runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
   });
-  try { landmarker = await HandLandmarker.createFromOptions(fs, opts('GPU')); }
-  catch { landmarker = await HandLandmarker.createFromOptions(fs, opts('CPU')); }
+  // phones: the GPU delegate is known to fail silently or freeze on Android Chrome, CPU is the safe path
+  const first = MOBILE ? 'CPU' : 'GPU', second = MOBILE ? 'GPU' : 'CPU';
+  try { landmarker = await HandLandmarker.createFromOptions(fs, opts(first)); trackerInfo = first; }
+  catch (e) { console.warn(e); landmarker = await HandLandmarker.createFromOptions(fs, opts(second)); trackerInfo = second; }
+}
+const MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+let trackerInfo = '', detectMs = 0, detectErr = 0, lastDetect = 0;
+// some Android phones never advance video.currentTime on a live camera, so count real new frames instead
+let camFrames = 0, camSeen = 0, lastFresh = 0;
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const tick = () => { camFrames++; video.requestVideoFrameCallback(tick); };
+  video.requestVideoFrameCallback(tick);
 }
 
 // cover-fit mapping between video space and screen pixels
@@ -763,6 +773,7 @@ function drawOverlay(dt, now) {
     if (rec) { g.fillStyle = `rgba(255,60,60,${0.6 + 0.4 * Math.sin(now / 200)})`; g.beginPath(); g.arc(W - 30 * DPR, 30 * DPR, 6 * DPR, 0, 7); g.fill();
       g.fillStyle = '#fff'; g.font = `${12 * DPR}px ui-monospace, monospace`; g.textAlign = 'right'; g.fillText(((now - recStart) / 1000).toFixed(1) + 's', W - 44 * DPR, 34 * DPR); g.textAlign = 'left'; }
     if (!autoCut) { g.fillStyle = 'rgba(255,255,255,0.5)'; g.font = `${11 * DPR}px ui-monospace, monospace`; g.fillText('auto-cut off', x0, 30 * DPR); }
+    if (src === video && landmarker) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = `${11 * DPR}px ui-monospace, monospace`; g.fillText(`tracking ${trackerInfo}  ${Math.round(detectMs)} ms  hands ${hands.size}`, x0, 30 * DPR); }
     if (src === video && !landmarker) { g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `${13 * DPR}px system-ui`; g.fillText('loading hand tracking', x0, 30 * DPR); }
   }
 }
@@ -1011,7 +1022,10 @@ function frame(now) {
   // upload source frame + history
   let fresh = false;
   if (demo) { drawDemoBg(t); fresh = true; srcW = 1280; srcH = 720; }
-  else if (src === video && video.readyState >= 2 && video.currentTime !== lastVideoTime) { lastVideoTime = video.currentTime; fresh = true; srcW = video.videoWidth; srcH = video.videoHeight; }
+  else if (src === video && video.readyState >= 2 && video.videoWidth) {
+    // any sign of a new frame counts; a 40 ms fallback keeps phones whose video clock never moves alive
+    if (camFrames !== camSeen || video.currentTime !== lastVideoTime || now - lastFresh > 40) { camSeen = camFrames; lastVideoTime = video.currentTime; lastFresh = now; fresh = true; srcW = video.videoWidth; srcH = video.videoHeight; }
+  }
   if (fresh) {
     gl.bindTexture(gl.TEXTURE_2D, videoTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
@@ -1024,7 +1038,11 @@ function frame(now) {
   // hands
   if (demo) ingest(demoKind === 'flowers' ? demoFlowers(t - demoT0) : demoHands(t - demoT0), now);
   else if (landmarker && fresh) {
-    const res = landmarker.detectForVideo(video, now);
+    let res = { landmarks: [] };
+    const ts = Math.max(now, lastDetect + 1); const t0 = performance.now();
+    try { res = landmarker.detectForVideo(video, ts); detectErr = 0; }
+    catch (e) { if (++detectErr === 5) showError('Hand tracking error: ' + (e && e.message || e)); }
+    lastDetect = ts; detectMs = detectMs * 0.9 + (performance.now() - t0) * 0.1;
     const raw = (res.landmarks || []).map((lm, i) => ({ key: (res.handednesses?.[i]?.[0]?.categoryName || 'H') + (i && res.handednesses?.[0]?.[0]?.categoryName === res.handednesses?.[i]?.[0]?.categoryName ? i : ''), pts: lm.map(p => vidToPx(p.x, p.y)) }));
     ingest(raw, now);
   } else if (!demo) { for (const h of hands.values()) { h.pinchStarted = h.pinchEnded = false; } }
